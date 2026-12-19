@@ -1,0 +1,106 @@
+# 六大优化器独立坐标下降（Coordinate Descent）超参搜索网格配置
+# 遵循论文 [7] 规范：禁止盲目迁移超参，每个优化器独立寻找 U 型碗底。
+# 若最优值落在网格边界，须向该方向按 2x 步长外扩直至形成完整 U 型拐点。
+
+base_config: "configs/base_19m.yaml"
+
+search_protocol:
+  method: "coordinate_descent"
+  # 4090 上 6000 步仅约 15-20 分钟，默认直接全量搜参；若需快速粗筛可临时改为 2000
+  sweep_steps: 6000
+  improvement_threshold: 0.005  # 验证集 Loss 至少改善 0.005 才采纳新超参
+
+optimizers:
+  adamw:
+    owner: "member_a"
+    defaults:
+      lr: 4.0e-3
+      weight_decay: 0.1
+      beta1: 0.9
+      beta2: 0.95
+      eps: 1.0e-8
+    coordinate_order: ["lr", "weight_decay"]
+    grid:
+      lr: [1.0e-3, 2.0e-3, 4.0e-3, 8.0e-3, 1.6e-2]
+      weight_decay: [0.0, 0.03, 0.1, 0.2, 0.3]
+
+  adam_mini:
+    owner: "member_a"
+    defaults:
+      lr: 4.0e-3
+      weight_decay: 0.1
+      beta1: 0.9
+      beta2: 0.95
+      eps: 1.0e-8
+    coordinate_order: ["lr", "weight_decay"]
+    grid:
+      lr: [1.0e-3, 2.0e-3, 4.0e-3, 8.0e-3, 1.6e-2]
+      weight_decay: [0.0, 0.03, 0.1, 0.2, 0.3]
+
+  mars:
+    owner: "member_b"
+    defaults:
+      lr: 4.0e-3
+      weight_decay: 0.1
+      beta1: 0.9
+      beta2: 0.95
+      eps: 1.0e-8
+      gamma: 0.025              # 论文 [7] 在 130M 上实测 0.025 最优
+      is_approx: true           # Remark 3.3 工程近似版（复用上步梯度）
+      clip_c_norm: 1.0          # Algorithm 2 中对修正梯度 c_t 的范数裁剪
+    coordinate_order: ["lr", "weight_decay", "gamma"]
+    grid:
+      lr: [1.0e-3, 2.0e-3, 4.0e-3, 8.0e-3, 1.6e-2]
+      weight_decay: [0.0, 0.03, 0.1, 0.2]
+      gamma: [0.0125, 0.025, 0.05, 0.1]
+
+  soap:
+    owner: "member_b"
+    defaults:
+      lr: 4.0e-3
+      weight_decay: 0.1
+      beta1: 0.95
+      beta2: 0.95
+      shampoo_beta: 0.95
+      eps: 1.0e-8
+      precondition_frequency: 10  # 主对比固定 f=10；可额外做 f=[10, 20, 50] 效率权衡消融
+      max_precond_dim: 4096       # 超过该维度的层 (如 50304 词表 Embedding/Head) 自动退回 AdamW
+    coordinate_order: ["lr", "weight_decay"]
+    grid:
+      lr: [1.0e-3, 2.0e-3, 4.0e-3, 8.0e-3, 1.6e-2]
+      weight_decay: [0.0, 0.03, 0.1, 0.2]
+    optional_ablation:
+      precondition_frequency: [5, 10, 20, 50]
+
+  muon:
+    owner: "member_c"
+    defaults:
+      lr: 8.0e-3                # 采用 Moonshot [5] 0.2*sqrt(max(A,B)) RMS 对齐，与 AdamW 层共享 lr/wd
+      weight_decay: 0.1
+      momentum: 0.95
+      nesterov: true
+      ns_steps: 5
+      rms_scale: 0.2            # 更新缩放因子: 0.2 * sqrt(max(A, B))
+      adam_beta1: 0.9           # Embedding / LM Head / 1D RMSNorm 内置 AdamW 参数
+      adam_beta2: 0.95
+      adam_eps: 1.0e-8
+    coordinate_order: ["lr", "weight_decay"]
+    grid:
+      lr: [2.0e-3, 4.0e-3, 8.0e-3, 1.6e-2, 3.2e-2]
+      weight_decay: [0.0, 0.03, 0.1, 0.2]
+
+  scion:
+    owner: "member_c"
+    defaults:
+      lr: 1.6e-2                # 中间隐藏层 (Spectral LMO: -sqrt(d_out/d_in) * UV^T) 学习率
+      lr_emb_head: 3.0e-3       # Embedding (ColNorm) 与 LM Head (Sign) 的首尾层学习率
+      weight_decay: 0.1         # 等价于 SCG 约束球半径控制
+      momentum: 0.95            # d_k = (1-alpha)*d_{k-1} + alpha*g_k (对应 alpha=0.05)
+      ns_steps: 5
+      emb_norm: "colnorm"       # 1 -> RMS (论文 [6] Table 3 推荐)
+      head_norm: "sign"         # 1 -> inf (论文 [6] Recommendation 3.1 推荐)
+    coordinate_order: ["lr", "lr_emb_head", "weight_decay"]
+    grid:
+      lr: [4.0e-3, 8.0e-3, 1.6e-2, 3.2e-2, 6.4e-2]
+      lr_emb_head: [1.0e-3, 3.0e-3, 6.0e-3, 1.2e-2]
+      weight_decay: [0.0, 0.03, 0.1, 0.2]

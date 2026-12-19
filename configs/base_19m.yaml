@@ -1,0 +1,66 @@
+# 主实验全局统一基准配置（云端 RTX 4090 24GB + FineWeb-Edu + ~19.27M 非嵌入参数 LLaMA）
+# 全组所有优化器均基于此配置运行，仅通过命令行或 sweeps.yaml 覆盖优化器及其专属超参。
+
+experiment:
+  name: "llama_19m_fineweb_edu_1x"
+  seed: 42
+  output_dir: "results"
+  save_checkpoints: false       # 主对比默认不落盘大权重；如需断点续训可临时开启
+
+hardware:
+  target_gpu: "RTX 4090 24GB"
+  dtype: "bfloat16"             # 前向/反向使用 bf16；主权重与优化器状态为 fp32
+  compile: true                 # 全组保持一致；若某优化器不兼容请全组统一改为 false
+  num_workers: 4
+
+data:
+  dataset: "HuggingFaceFW/fineweb-edu"
+  subset: "sample-10BT"
+  tokenizer: "gpt2"             # tiktoken gpt2 BPE (50257 -> padded to 50304)
+  train_bin: "data/train.bin"   # 约 1.5B tokens (~3 GB uint16)
+  val_bin: "data/val.bin"       # 约 10M tokens (~20 MB uint16)
+  prepare_train_tokens: 1500000000
+  prepare_val_tokens: 10000000
+
+model:
+  arch: "llama"                 # Pre-RMSNorm + RoPE + SwiGLU
+  vocab_size: 50304
+  d_model: 512
+  n_layers: 6
+  n_heads: 8                    # head_dim = 64
+  d_ff: 1408                    # SwiGLU 中间维 (128 的倍数)
+  seq_len: 512
+  bias: false
+  dropout: 0.0
+  tie_word_embeddings: false    # 不共享权重；non_emb = 19,274,240 (19.27M), total = 70,785,536 (70.79M)
+  rope_theta: 10000.0
+  rms_norm_eps: 1.0e-6
+
+train:
+  # Global Batch Size = 64 * 2 * 512 = 65,536 tokens/step (严禁改变总 token/step)
+  # 如在 12GB 显卡本地调试，可改为 micro_batch_size=32, grad_accum_steps=4
+  micro_batch_size: 64
+  grad_accum_steps: 2
+  total_steps: 6000             # 393,216,000 tokens ≈ 1.02x Chinchilla (20 * 19.27M = 385.5M)
+  warmup_steps: 300             # 前 5% 线性升温
+  lr_schedule: "cosine"         # 统一余弦衰减
+  min_lr_ratio: 0.0             # 衰减至 0.0
+  max_grad_norm: 1.0            # 统一全局 L2 梯度裁剪
+  wd_on_1d: false               # 所有 1D RMSNorm 参数强制不做 Weight Decay
+  wd_on_embedding: true         # Embedding / LM Head 与 2D 权重保持一致，施加解耦 WD
+
+eval_and_log:
+  eval_interval: 300            # 每 5% 评估一次 (step=3000 为精确 50% 中期，step=6000 为 100% 末期)
+  eval_batches: 100             # 固定前 100 个 val batch (100 * 64 * 512 = 3.28M tokens)
+  log_interval: 50              # 终端打印 train_loss 间隔
+  profile_warmup_steps: 50      # 统计 step_time_ms / opt_step_ms 时跳过前 50 步热身
+  early_stop_loss: 12.0         # 若训练发散 (NaN 或 loss > 12.0 且 step > 300) 自动早停节省机时
+
+# 默认优化器占位（运行时由命令行或 sweeps.yaml 覆盖）
+optimizer:
+  name: "adamw"
+  lr: 4.0e-3
+  weight_decay: 0.1
+  beta1: 0.9
+  beta2: 0.95
+  eps: 1.0e-8
