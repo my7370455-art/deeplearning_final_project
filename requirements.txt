@@ -1,0 +1,14 @@
+# 核心训练框架（建议按本机 CUDA 版本从 PyTorch 官网单独安装对应 GPU 版）
+# RTX 50 系列 (sm_120) 请安装支持 CUDA 12.8+ 的 PyTorch 版本
+torch>=2.4.0
+numpy>=1.24.0
+pyyaml>=6.0
+
+# 轻量辅助：数据准备与分词（仅 prepare_data.py 使用）
+datasets>=2.18.0
+tiktoken>=0.7.0
+
+# 轻量辅助：数据分析与论文画图（仅 analysis/ 使用）
+matplotlib>=3.8.0
+pandas>=2.0.0
+tqdm>=4.66.0

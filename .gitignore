@@ -1,0 +1,59 @@
+# ========================
+# 课程资料与参考论文（本地保留，不提交到代码仓库）
+# ========================
+DLOPT_26_期末项目.pdf
+选题1_相关论文/
+
+# ========================
+# 数据集与预处理二进制文件
+# ========================
+data/*
+!data/prepare_data.py
+*.bin
+*.parquet
+*.arrow
+*.tar.gz
+*.zip
+
+# ========================
+# 模型权重与优化器快照
+# ========================
+checkpoints/*
+!checkpoints/.gitkeep
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+
+# ========================
+# Python / PyTorch 缓存与临时文件
+# ========================
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+wandb/
+*.log
+.DS_Store
+Thumbs.db
+.~lock.*
+*.swp
+*~
+
+# ========================
+# LaTeX 编译中间产物
+# ========================
+report/*.aux
+report/*.bbl
+report/*.blg
+report/*.fdb_latexmk
+report/*.fls
+report/*.log
+report/*.out
+report/*.synctex.gz
+report/*.toc
