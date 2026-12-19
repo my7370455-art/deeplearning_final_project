@@ -27,13 +27,13 @@ def get_lr_multiplier(
     if warmup_steps > 0 and step < warmup_steps:
         return max(step, 1) / float(warmup_steps)
 
-    if step >= total_steps:
-        return float(min_lr_ratio)
-
     # 2. 衰减阶段
     schedule = schedule.lower()
     if schedule == "constant":
         return 1.0
+
+    if step >= total_steps:
+        return float(min_lr_ratio)
 
     progress = (step - warmup_steps) / float(max(1, total_steps - warmup_steps))
     progress = min(max(progress, 0.0), 1.0)

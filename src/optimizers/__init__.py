@@ -7,6 +7,8 @@
    - lm_head   : lm_head.weight（不共享时独立成组）
    - norm_1d   : 所有 1D 参数（RMSNorm 权重、Bias），强制 wd = 0.0
 2. 为每个 param_group 写入 `base_lr`，配合 src/utils/schedule.py 实现多学习率组的等比例调度。
+3. 当前已接入成员 A 负责的 `adamw` 与 `adam_mini`；`mars` / `soap`（成员 B）与
+   `muon` / `scion`（成员 C）保留清晰注册口，待对应成员完成后接入。
 """
 
 from __future__ import annotations
@@ -15,6 +17,8 @@ from typing import Any, Dict, List, Tuple
 
 import torch
 import torch.nn as nn
+
+from src.optimizers.adam_mini import AdamMini
 
 
 def partition_model_parameters(
@@ -56,10 +60,16 @@ def _finalize_param_groups(optimizer: Any) -> Any:
     return optimizer
 
 
+def _drop_empty_groups(groups: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """过滤掉不含任何参数的空分组，避免 PyTorch Optimizer 报错。"""
+    return [g for g in groups if len(g["params"]) > 0]
+
+
 def build_optimizer(model: nn.Module, cfg: Dict[str, Any]) -> torch.optim.Optimizer:
     """根据统一配置构建指定优化器。"""
     opt_cfg = cfg["optimizer"]
     train_cfg = cfg["train"]
+    model_cfg = cfg.get("model", {})
 
     name = str(opt_cfg["name"]).lower().strip()
     lr = float(opt_cfg["lr"])
@@ -67,8 +77,14 @@ def build_optimizer(model: nn.Module, cfg: Dict[str, Any]) -> torch.optim.Optimi
     wd_on_1d = bool(train_cfg.get("wd_on_1d", False))
     wd_on_emb = bool(train_cfg.get("wd_on_embedding", True))
 
+    emb_wd = wd if wd_on_emb else 0.0
+    norm_wd = wd if wd_on_1d else 0.0
+
     buckets = partition_model_parameters(model)
 
+    # ------------------------------------------------------------------
+    # 1. AdamW（强基线，成员 A）
+    # ------------------------------------------------------------------
     if name == "adamw":
         decay_params = [p for _, p in buckets["hidden_2d"]]
         no_decay_params: List[nn.Parameter] = []
@@ -85,10 +101,12 @@ def build_optimizer(model: nn.Module, cfg: Dict[str, Any]) -> torch.optim.Optimi
         else:
             no_decay_params.extend(norm_params)
 
-        param_groups = [
-            {"params": decay_params, "lr": lr, "weight_decay": wd, "group_name": "decay"},
-            {"params": no_decay_params, "lr": lr, "weight_decay": 0.0, "group_name": "no_decay"},
-        ]
+        param_groups = _drop_empty_groups(
+            [
+                {"params": decay_params, "lr": lr, "weight_decay": wd, "group_name": "decay"},
+                {"params": no_decay_params, "lr": lr, "weight_decay": 0.0, "group_name": "no_decay"},
+            ]
+        )
         # 若在 CUDA 上运行，优先启用 PyTorch 原生 fused AdamW 以减少内核启动开销
         use_fused = any(p.is_cuda for p in decay_params + no_decay_params)
         kwargs: Dict[str, Any] = {
@@ -101,9 +119,66 @@ def build_optimizer(model: nn.Module, cfg: Dict[str, Any]) -> torch.optim.Optimi
         opt = torch.optim.AdamW(param_groups, **kwargs)
         return _finalize_param_groups(opt)
 
-    # 其余 5 个优化器按模块解耦接入（各成员在对应文件中实现后在此注册调用）
+    # ------------------------------------------------------------------
+    # 2. Adam-mini（成员 A）：Wq/Wk 按 head 分块，其余 2D/Embed/Head 按行分块，1D 逐参数
+    # ------------------------------------------------------------------
+    if name == "adam_mini":
+        n_heads = int(model_cfg.get("n_heads", getattr(getattr(model, "cfg", None), "n_heads", 8)))
+        qk_params: List[nn.Parameter] = []
+        row_hidden_params: List[nn.Parameter] = []
+        for pname, p in buckets["hidden_2d"]:
+            if pname.endswith(".attn.wq.weight") or pname.endswith(".attn.wk.weight"):
+                qk_params.append(p)
+            else:
+                row_hidden_params.append(p)
+
+        emb_head_params = [p for _, p in buckets["embedding"]] + [p for _, p in buckets["lm_head"]]
+        norm_params = [p for _, p in buckets["norm_1d"]]
+
+        param_groups = _drop_empty_groups(
+            [
+                {
+                    "params": qk_params,
+                    "lr": lr,
+                    "weight_decay": wd,
+                    "block_rule": "head",
+                    "n_heads": n_heads,
+                    "group_name": "hidden_qk_head",
+                },
+                {
+                    "params": row_hidden_params,
+                    "lr": lr,
+                    "weight_decay": wd,
+                    "block_rule": "row",
+                    "group_name": "hidden_row",
+                },
+                {
+                    "params": emb_head_params,
+                    "lr": lr,
+                    "weight_decay": emb_wd,
+                    "block_rule": "row",
+                    "group_name": "emb_head_row",
+                },
+                {
+                    "params": norm_params,
+                    "lr": lr,
+                    "weight_decay": norm_wd,
+                    "block_rule": "elementwise",
+                    "group_name": "norm_1d",
+                },
+            ]
+        )
+        opt = AdamMini(
+            param_groups,
+            lr=lr,
+            betas=(float(opt_cfg.get("beta1", 0.9)), float(opt_cfg.get("beta2", 0.95))),
+            eps=float(opt_cfg.get("eps", 1e-8)),
+            weight_decay=wd,
+        )
+        return _finalize_param_groups(opt)
+
+    # 其余 4 个优化器按小组分工由对应成员在各自文件中实现后注册接入
     supported_stubs = {
-        "adam_mini": "src/optimizers/adam_mini.py（成员 A）",
         "mars": "src/optimizers/mars.py（成员 B）",
         "soap": "src/optimizers/soap.py（成员 B）",
         "muon": "src/optimizers/muon.py（成员 C）",

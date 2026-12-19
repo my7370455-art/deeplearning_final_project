@@ -48,9 +48,29 @@ from src.utils.schedule import apply_lr_multiplier, get_lr_multiplier
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="选题 1 统一训练与公平评测主程序")
     parser.add_argument("--config", type=str, default="configs/base_19m.yaml", help="基础 YAML 配置文件")
+    parser.add_argument(
+        "--sweeps-config",
+        type=str,
+        default="configs/sweeps.yaml",
+        help="各优化器默认超参来源（切换 --optimizer 时自动补全专属默认值）",
+    )
     parser.add_argument("--optimizer", type=str, default=None, help="优化器名称: adamw/adam_mini/mars/soap/muon/scion")
     parser.add_argument("--lr", type=float, default=None, help="覆盖主学习率")
     parser.add_argument("--wd", type=float, default=None, help="覆盖权重衰减 weight_decay")
+    # 优化器专属超参透传（供独立坐标下降搜参与消融实验使用）
+    parser.add_argument("--beta1", type=float, default=None, help="覆盖 Adam 类/SOAP/MARS 的 beta1")
+    parser.add_argument("--beta2", type=float, default=None, help="覆盖 Adam 类/SOAP/MARS 的 beta2")
+    parser.add_argument("--gamma", type=float, default=None, help="覆盖 MARS 方差缩减系数 gamma")
+    parser.add_argument("--clip-c-norm", type=float, default=None, help="覆盖 MARS 修正梯度裁剪阈值 clip_c_norm")
+    parser.add_argument("--precond-freq", type=int, default=None, help="覆盖 SOAP 特征基更新周期 precondition_frequency")
+    parser.add_argument("--shampoo-beta", type=float, default=None, help="覆盖 SOAP 的 shampoo_beta")
+    parser.add_argument("--momentum", type=float, default=None, help="覆盖 Muon / Scion 动量系数")
+    parser.add_argument("--ns-steps", type=int, default=None, help="覆盖 Muon / Scion Newton-Schulz 迭代步数")
+    parser.add_argument("--rms-scale", type=float, default=None, help="覆盖 Muon RMS 对齐缩放系数")
+    parser.add_argument("--lr-emb-head", type=float, default=None, help="覆盖 Scion 首尾层学习率 lr_emb_head")
+    parser.add_argument("--emb-norm", type=str, default=None, help="覆盖 Scion Embedding 范数 (colnorm/sign)")
+    parser.add_argument("--head-norm", type=str, default=None, help="覆盖 Scion LM Head 范数 (sign/rownorm)")
+
     parser.add_argument("--total-steps", type=int, default=None, help="覆盖总训练步数")
     parser.add_argument("--micro-batch-size", type=int, default=None, help="覆盖 micro_batch_size")
     parser.add_argument("--grad-accum-steps", type=int, default=None, help="覆盖 grad_accum_steps")
@@ -170,12 +190,54 @@ def load_and_override_config(args: argparse.Namespace) -> Dict[str, Any]:
         cfg = yaml.safe_load(fh)
     cfg = copy.deepcopy(cfg)
 
-    if args.optimizer is not None:
-        cfg["optimizer"]["name"] = args.optimizer
+    target_opt = (args.optimizer or cfg["optimizer"]["name"]).lower().strip()
+    # 若指定优化器在 sweeps.yaml 中存在 defaults，先以该优化器官方默认超参重置 optimizer 块，
+    # 避免切换优化器时残留 base_19m.yaml 中 AdamW 的 lr / beta1 等字段。
+    sweeps_path = Path(args.sweeps_config) if args.sweeps_config else None
+    if sweeps_path is not None and sweeps_path.exists():
+        with sweeps_path.open("r", encoding="utf-8") as sfh:
+            sweeps_cfg = yaml.safe_load(sfh) or {}
+        opt_defaults = sweeps_cfg.get("optimizers", {}).get(target_opt, {}).get("defaults")
+        if opt_defaults is not None:
+            merged_opt = copy.deepcopy(opt_defaults)
+            merged_opt["name"] = target_opt
+            cfg["optimizer"] = merged_opt
+        else:
+            cfg["optimizer"]["name"] = target_opt
+    else:
+        cfg["optimizer"]["name"] = target_opt
+
+    # 显式命令行覆盖（优先级最高）
+    opt_cfg = cfg["optimizer"]
     if args.lr is not None:
-        cfg["optimizer"]["lr"] = args.lr
+        opt_cfg["lr"] = args.lr
     if args.wd is not None:
-        cfg["optimizer"]["weight_decay"] = args.wd
+        opt_cfg["weight_decay"] = args.wd
+    if args.beta1 is not None:
+        opt_cfg["beta1"] = args.beta1
+    if args.beta2 is not None:
+        opt_cfg["beta2"] = args.beta2
+    if args.gamma is not None:
+        opt_cfg["gamma"] = args.gamma
+    if args.clip_c_norm is not None:
+        opt_cfg["clip_c_norm"] = args.clip_c_norm
+    if args.precond_freq is not None:
+        opt_cfg["precondition_frequency"] = args.precond_freq
+    if args.shampoo_beta is not None:
+        opt_cfg["shampoo_beta"] = args.shampoo_beta
+    if args.momentum is not None:
+        opt_cfg["momentum"] = args.momentum
+    if args.ns_steps is not None:
+        opt_cfg["ns_steps"] = args.ns_steps
+    if args.rms_scale is not None:
+        opt_cfg["rms_scale"] = args.rms_scale
+    if args.lr_emb_head is not None:
+        opt_cfg["lr_emb_head"] = args.lr_emb_head
+    if args.emb_norm is not None:
+        opt_cfg["emb_norm"] = args.emb_norm
+    if args.head_norm is not None:
+        opt_cfg["head_norm"] = args.head_norm
+
     if args.total_steps is not None:
         cfg["train"]["total_steps"] = args.total_steps
     if args.micro_batch_size is not None:
@@ -216,13 +278,14 @@ def load_and_override_config(args: argparse.Namespace) -> Dict[str, Any]:
         cfg["hardware"]["compile"] = False
 
     if args.verify_19m_mem:
-        # 保留完整的 19.27M 模型结构，仅跑 1 步合成数据以精确核验参数量与状态显存
+        # 保留完整的 19.27M 模型结构，仅跑 1 步合成数据以精确核验参数量、真实更新与状态显存
         cfg["train"].update(
             {
                 "micro_batch_size": 2,
                 "grad_accum_steps": 1,
                 "total_steps": 1,
-                "warmup_steps": 1,
+                "warmup_steps": 0,
+                "lr_schedule": "constant",
             }
         )
         cfg["eval_and_log"].update(
@@ -286,10 +349,17 @@ def main() -> None:
         val_stream = MemmapTokenStream(cfg["data"]["val_bin"], m_cfg.seq_len)
 
     # 6. 初始化日志器与性能统计器
-    opt_name = cfg["optimizer"]["name"]
-    lr_val = cfg["optimizer"]["lr"]
-    wd_val = cfg["optimizer"]["weight_decay"]
+    opt_cfg = cfg["optimizer"]
+    opt_name = opt_cfg["name"]
+    lr_val = opt_cfg["lr"]
+    wd_val = opt_cfg["weight_decay"]
     default_run_name = f"{opt_name}_lr{lr_val:g}_wd{wd_val:g}"
+    if opt_name == "mars" and "gamma" in opt_cfg:
+        default_run_name += f"_g{float(opt_cfg['gamma']):g}"
+    elif opt_name == "soap" and "precondition_frequency" in opt_cfg:
+        default_run_name += f"_f{int(opt_cfg['precondition_frequency'])}"
+    elif opt_name == "scion" and "lr_emb_head" in opt_cfg:
+        default_run_name += f"_lreh{float(opt_cfg['lr_emb_head']):g}"
     if args.smoke_test:
         default_run_name = f"smoke_{default_run_name}"
     elif args.verify_19m_mem:
