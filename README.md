@@ -29,7 +29,7 @@
 | 成员 | 负责模块 | 负责优化器 | 代码与底座状态 |
 | :--- | :--- | :--- | :--- |
 | **成员 A（组员 1）** | 公共训练底座（模型 / 训练主循环 / 调度 / 显存耗时测量 / 日志 / 数据流）+ 对应报告章节 | **`AdamW`**（强基线）、**`Adam-mini`** | 底座与两个优化器均已实现并通过 GPU 自检 |
-| **成员 B（组员 2）** | 批量坐标下降搜参 & 同卡性能标定脚本（`scripts/`）+ 对应报告章节 | **`MARS`**（工程近似版）、**`SOAP`** | 待接入 `src/optimizers/mars.py`、`soap.py` 与 `scripts/` |
+| **成员 B（组员 2）** | 两种优化器的实现、实验及对应报告章节 | **`MARS`**（工程近似版）、**`SOAP`** | 已接入并通过 CPU 自检，见[本地试跑指南](docs/MARS_SOAP.md) |
 | **成员 C（组员 3）** | 自动化结果汇总画图 & LaTeX 制表（`analysis/`）+ 报告模板（`report/`）与公平评测汇总 | **`Muon`**、**`Scion`** | 待接入 `src/optimizers/muon.py`、`scion.py` 与 `analysis/` |
 
 ---
@@ -100,7 +100,7 @@ python train.py --config configs/base_19m.yaml --optimizer adam_mini --lr 4e-3 -
 - `src/optimizers/`：6 个优化器按文件隔离实现 + 统一构造入口 `build_optimizer`
 - `src/utils/`：学习率调度器、显存/耗时精准统计、统一 CSV/JSON 日志工具
 - `train.py`：全组共享的训练与验证主入口
-- `scripts/`：坐标下降批量搜参与同卡性能标定脚本（成员 B）
+- `scripts/`：坐标下降批量搜参（`run_sweep.py`）与同卡性能标定（`benchmark.py`）
 - `results/`：每次运行的轻量日志（`config.json` 与 `metrics.csv`，提交至 Git）
 - `analysis/`：汇总 `results/` 一键生成论文图表与 LaTeX 表格（成员 C）
 - `report/`：最终 LaTeX 报告源码与高清矢量图
@@ -112,4 +112,5 @@ python train.py --config configs/base_19m.yaml --optimizer adam_mini --lr 4e-3 -
 - **`src/models/transformer.py`**：参考标准 LLaMA 架构（Pre-RMSNorm + RoPE + SwiGLU + PyTorch 原生 SDPA）独立实现，未直接复制第三方仓库。
 - **`AdamW`**：直接调用 PyTorch 官方 `torch.optim.AdamW`（CUDA 下启用 `fused=True`）。
 - **`src/optimizers/adam_mini.py`**：严格依据原论文 [2]（Zhang et al., *Adam-mini: Use Fewer Learning Rates To Gain More*, ICLR 2025, Algorithm 1 & Section 2.3）独立实现，未复制第三方代码。
-- **成员 B / C 补充处**：后续实现 `MARS`、`SOAP`、`Muon`、`Scion` 或分析脚本时，若参考或复用了官方开源仓库代码，请务必在此处如实补充仓库链接、对应文件及本组修改说明。
+- **`src/optimizers/mars.py`、`soap.py`**：分别根据 [MARS](https://arxiv.org/abs/2411.10438) Algorithm 2 和 Remark 3.3、[SOAP](https://arxiv.org/abs/2409.11321) Algorithms 3–4 独立编写，未复制第三方实现。初始化、裁剪与参数分组见[实现约定](docs/MARS_SOAP.md)。
+- 后续实现 `Muon`、`Scion` 或分析脚本时，若参考或复用了官方开源仓库代码，请在此处补充仓库链接、对应文件及本组修改说明。

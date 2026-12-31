@@ -7,8 +7,7 @@
    - lm_head   : lm_head.weight（不共享时独立成组）
    - norm_1d   : 所有 1D 参数（RMSNorm 权重、Bias），强制 wd = 0.0
 2. 为每个 param_group 写入 `base_lr`，配合 src/utils/schedule.py 实现多学习率组的等比例调度。
-3. 当前已接入成员 A 负责的 `adamw` 与 `adam_mini`；`mars` / `soap`（成员 B）与
-   `muon` / `scion`（成员 C）保留清晰注册口，待对应成员完成后接入。
+3. 已接入 adamw、adam_mini、mars 和 soap。
 """
 
 from __future__ import annotations
@@ -19,6 +18,8 @@ import torch
 import torch.nn as nn
 
 from src.optimizers.adam_mini import AdamMini
+from src.optimizers.mars import MARSAdamW
+from src.optimizers.soap import SOAP
 
 
 def partition_model_parameters(
@@ -177,10 +178,39 @@ def build_optimizer(model: nn.Module, cfg: Dict[str, Any]) -> torch.optim.Optimi
         )
         return _finalize_param_groups(opt)
 
-    # 其余 4 个优化器按小组分工由对应成员在各自文件中实现后注册接入
+    if name in ("mars", "soap"):
+        decays = {"hidden_2d": wd, "embedding": emb_wd, "lm_head": emb_wd, "norm_1d": norm_wd}
+        groups = _drop_empty_groups([
+            {
+                "params": [p for _, p in params],
+                "group_name": key,
+                "weight_decay": decays[key],
+                "precondition": key == "hidden_2d",
+            }
+            for key, params in buckets.items()
+        ])
+        common = dict(
+            lr=lr, weight_decay=wd, eps=float(opt_cfg.get("eps", 1e-8)),
+            betas=(float(opt_cfg.get("beta1", 0.9 if name == "mars" else 0.95)),
+                   float(opt_cfg.get("beta2", 0.95))),
+        )
+        if name == "mars":
+            opt = MARSAdamW(
+                groups, **common,
+                gamma=float(opt_cfg.get("gamma", 0.025)),
+                clip_c_norm=float(opt_cfg.get("clip_c_norm", 1.0)),
+                is_approx=opt_cfg.get("is_approx", True),
+            )
+        else:
+            opt = SOAP(
+                groups, **common,
+                shampoo_beta=float(opt_cfg.get("shampoo_beta", 0.95)),
+                precondition_frequency=int(opt_cfg.get("precondition_frequency", 10)),
+                max_precond_dim=int(opt_cfg.get("max_precond_dim", 4096)),
+            )
+        return _finalize_param_groups(opt)
+
     supported_stubs = {
-        "mars": "src/optimizers/mars.py（成员 B）",
-        "soap": "src/optimizers/soap.py（成员 B）",
         "muon": "src/optimizers/muon.py（成员 C）",
         "scion": "src/optimizers/scion.py（成员 C）",
     }
