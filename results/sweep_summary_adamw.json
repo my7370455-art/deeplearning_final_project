@@ -1,0 +1,157 @@
+{
+  "optimizer": "adamw",
+  "best_val_loss": 3.7814,
+  "best_params": {
+    "lr": 0.004,
+    "weight_decay": 0.2,
+    "beta1": 0.9,
+    "beta2": 0.95,
+    "eps": 1e-08
+  },
+  "history": [
+    {
+      "round": 1,
+      "param_name": "lr",
+      "param_value": 0.001,
+      "run_name": "sweep_adamw_lr0.001_weight_decay0.1",
+      "val_loss": 3.8687,
+      "status": "ok",
+      "params": {
+        "lr": 0.001,
+        "weight_decay": 0.1
+      }
+    },
+    {
+      "round": 1,
+      "param_name": "lr",
+      "param_value": 0.002,
+      "run_name": "sweep_adamw_lr0.002_weight_decay0.1",
+      "val_loss": 3.8248,
+      "status": "ok",
+      "params": {
+        "lr": 0.002,
+        "weight_decay": 0.1
+      }
+    },
+    {
+      "round": 1,
+      "param_name": "lr",
+      "param_value": 0.004,
+      "run_name": "sweep_adamw_lr0.004_weight_decay0.1",
+      "val_loss": 3.7969,
+      "status": "ok",
+      "params": {
+        "lr": 0.004,
+        "weight_decay": 0.1
+      }
+    },
+    {
+      "round": 1,
+      "param_name": "lr",
+      "param_value": 0.008,
+      "run_name": "sweep_adamw_lr0.008_weight_decay0.1",
+      "val_loss": 4.9024,
+      "status": "ok",
+      "params": {
+        "lr": 0.008,
+        "weight_decay": 0.1
+      }
+    },
+    {
+      "round": 1,
+      "param_name": "lr",
+      "param_value": 0.016,
+      "run_name": "sweep_adamw_lr0.016_weight_decay0.1",
+      "val_loss": 5.3163,
+      "status": "ok",
+      "params": {
+        "lr": 0.016,
+        "weight_decay": 0.1
+      }
+    },
+    {
+      "round": 2,
+      "param_name": "weight_decay",
+      "param_value": 0.0,
+      "run_name": "sweep_adamw_lr0.004_weight_decay0",
+      "val_loss": 3.8478,
+      "status": "ok",
+      "params": {
+        "lr": 0.004,
+        "weight_decay": 0.0
+      }
+    },
+    {
+      "round": 2,
+      "param_name": "weight_decay",
+      "param_value": 0.03,
+      "run_name": "sweep_adamw_lr0.004_weight_decay0.03",
+      "val_loss": 3.8352,
+      "status": "ok",
+      "params": {
+        "lr": 0.004,
+        "weight_decay": 0.03
+      }
+    },
+    {
+      "round": 2,
+      "param_name": "weight_decay",
+      "param_value": 0.1,
+      "run_name": "sweep_adamw_lr0.004_weight_decay0.1",
+      "val_loss": 3.7969,
+      "status": "cached",
+      "params": {
+        "lr": 0.004,
+        "weight_decay": 0.1
+      }
+    },
+    {
+      "round": 2,
+      "param_name": "weight_decay",
+      "param_value": 0.2,
+      "run_name": "sweep_adamw_lr0.004_weight_decay0.2",
+      "val_loss": 3.7814,
+      "status": "ok",
+      "params": {
+        "lr": 0.004,
+        "weight_decay": 0.2
+      }
+    },
+    {
+      "round": 2,
+      "param_name": "weight_decay",
+      "param_value": 0.3,
+      "run_name": "sweep_adamw_lr0.004_weight_decay0.3",
+      "val_loss": 3.7848,
+      "status": "ok",
+      "params": {
+        "lr": 0.004,
+        "weight_decay": 0.3
+      }
+    },
+    {
+      "round": 3,
+      "param_name": "lr",
+      "param_value": 0.0028,
+      "run_name": "sweep_adamw_lr0.0028_weight_decay0.2",
+      "val_loss": 3.795,
+      "status": "ok",
+      "params": {
+        "lr": 0.0028,
+        "weight_decay": 0.2
+      }
+    },
+    {
+      "round": 3,
+      "param_name": "lr",
+      "param_value": 0.0056,
+      "run_name": "sweep_adamw_lr0.0056_weight_decay0.2",
+      "val_loss": 3.7954,
+      "status": "ok",
+      "params": {
+        "lr": 0.0056,
+        "weight_decay": 0.2
+      }
+    }
+  ]
+}

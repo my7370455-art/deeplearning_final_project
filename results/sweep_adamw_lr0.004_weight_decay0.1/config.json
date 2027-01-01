@@ -1,0 +1,83 @@
+{
+  "runtime": {
+    "timestamp": "2027-01-01T15:17:51",
+    "git": {
+      "commit": "789bed2",
+      "dirty": true
+    },
+    "torch_version": "2.5.0+cu124",
+    "device": "cuda",
+    "gpu_name": "NVIDIA GeForce RTX 4090",
+    "cuda_version": "12.4"
+  },
+  "param_stats": {
+    "total_params": 70785536,
+    "non_embedding_params": 19274240,
+    "embedding_and_head_params": 51511296,
+    "hidden_2d_params": 19267584,
+    "norm_1d_params": 6656
+  },
+  "config": {
+    "experiment": {
+      "name": "llama_19m_fineweb_edu_1x",
+      "seed": 42,
+      "output_dir": "results",
+      "save_checkpoints": false
+    },
+    "hardware": {
+      "target_gpu": "RTX 4090 24GB",
+      "dtype": "bfloat16",
+      "compile": true,
+      "num_workers": 4
+    },
+    "data": {
+      "dataset": "HuggingFaceFW/fineweb-edu",
+      "subset": "sample-10BT",
+      "tokenizer": "gpt2",
+      "train_bin": "data/train.bin",
+      "val_bin": "data/val.bin",
+      "prepare_train_tokens": 1500000000,
+      "prepare_val_tokens": 10000000
+    },
+    "model": {
+      "arch": "llama",
+      "vocab_size": 50304,
+      "d_model": 512,
+      "n_layers": 6,
+      "n_heads": 8,
+      "d_ff": 1408,
+      "seq_len": 512,
+      "bias": false,
+      "dropout": 0.0,
+      "tie_word_embeddings": false,
+      "rope_theta": 10000.0,
+      "rms_norm_eps": 1e-06
+    },
+    "train": {
+      "micro_batch_size": 64,
+      "grad_accum_steps": 2,
+      "total_steps": 6000,
+      "warmup_steps": 300,
+      "lr_schedule": "cosine",
+      "min_lr_ratio": 0.0,
+      "max_grad_norm": 1.0,
+      "wd_on_1d": false,
+      "wd_on_embedding": true
+    },
+    "eval_and_log": {
+      "eval_interval": 300,
+      "eval_batches": 100,
+      "log_interval": 50,
+      "profile_warmup_steps": 50,
+      "early_stop_loss": 12.0
+    },
+    "optimizer": {
+      "lr": 0.004,
+      "weight_decay": 0.1,
+      "beta1": 0.9,
+      "beta2": 0.95,
+      "eps": 1e-08,
+      "name": "adamw"
+    }
+  }
+}
